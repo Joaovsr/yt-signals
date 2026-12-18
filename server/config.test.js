@@ -10,6 +10,8 @@ describe("server config", () => {
     });
 
     expect(config.openaiTimeoutMs).toBe(150_000);
+    expect(config.openaiEmbeddingModel).toBe("text-embedding-3-small");
+    expect(config.openaiEmbeddingDimensions).toBe(256);
     expect(parseHttpAddress({ HTTP_ADDRESS: "127.0.0.1:9090" }))
       .toEqual({ host: "127.0.0.1", port: 9090 });
   });

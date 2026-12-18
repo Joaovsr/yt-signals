@@ -2,13 +2,15 @@ import { randomBytes } from "node:crypto";
 import { AnalysisUnavailableError } from "./analysis-service.js";
 
 const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
+const DEFAULT_MAX_COMMENTS = 1000;
+const MAX_COMMENTS_LIMIT = 1000;
 
 export function createApp({ analysisService, logger = console } = {}) {
   return async function app(request, response, next) {
     const url = new URL(request.url ?? "/", "http://localhost");
 
     if (request.method === "GET" && url.pathname === "/health") {
-      writeJson(response, 200, { name: "yt-signals", status: "ok" });
+      writeJson(response, 200, { name: "insights-yt", status: "ok" });
       return;
     }
 
@@ -59,9 +61,9 @@ async function analyze(request, response, videoId, analysisService, logger) {
       writeError(response, 400, "invalid_request", "O corpo da requisição é inválido.");
       return;
     }
-    maxComments = body.maxComments ?? 100;
-    if (!Number.isInteger(maxComments) || maxComments < 1 || maxComments > 100) {
-      writeError(response, 400, "invalid_request", "maxComments deve estar entre 1 e 100.");
+    maxComments = body.maxComments ?? DEFAULT_MAX_COMMENTS;
+    if (!Number.isInteger(maxComments) || maxComments < 1 || maxComments > MAX_COMMENTS_LIMIT) {
+      writeError(response, 400, "invalid_request", `maxComments deve estar entre 1 e ${MAX_COMMENTS_LIMIT}.`);
       return;
     }
     if (!analysisService) throw new Error("analysis service is not configured");

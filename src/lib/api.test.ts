@@ -20,7 +20,7 @@ describe("analyzeVideo", () => {
       "https://api.example.com/api/v1/videos/_RvNczunfsQ/comment-analysis",
       expect.objectContaining({
         method: "POST",
-        body: JSON.stringify({ maxComments: 100 }),
+        body: JSON.stringify({ maxComments: 1000 }),
         headers: { "Content-Type": "application/json" },
       }),
     );

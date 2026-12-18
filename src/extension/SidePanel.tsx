@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { Logo } from "../components/Logo";
+import brandLogo from "../assets/insights-yt-logo.png";
 import { analyzeVideo } from "../lib/api";
 import type { AnalysisResult } from "../lib/analysis";
 import { HISTORY_KEY, readSearchHistory, rememberSearch } from "../lib/history";
@@ -88,25 +88,25 @@ export function VideoInsights({ videoId, requestId }: { videoId: string | null; 
   };
 
   return <main className="extension-panel">
-    <header className="extension-header"><div className="brand"><Logo /><span>YT SIGNALS</span></div><span className="extension-caption">INSIGHTS</span></header>
+    <header className="extension-header"><div className="brand"><img className="brand-logo" src={brandLogo} width="180" height="60" alt="insights-yt" /></div><span className="extension-caption">Sua audiência, em foco.</span></header>
     {!videoId ? <section className="extension-empty"><p className="kicker">NO YOUTUBE</p><h1>Escolha um vídeo para analisar.</h1><p>Clique em “Ver insights” no card de um vídeo da página inicial ou da busca. Você não precisa abrir o vídeo.</p></section> : <>
       <section className="extension-video"><p className="kicker">LEITURA DA AUDIÊNCIA</p><h1>{visibleResult?.video.title ?? "Insights deste vídeo"}</h1><p>{visibleResult?.video.channel ?? "Resumo da descrição e dos comentários públicos."}</p></section>
       {error && <div className="error-message" role="alert">{error}</div>}
-      {loading && <div className="extension-loading" role="status"><span className="extension-spinner" /><div><strong>Analisando o vídeo</strong><p>Pode levar alguns minutos. Mantenha este painel aberto.</p></div></div>}
+      {loading && <div className="extension-loading" role="status"><span className="extension-spinner" /><div><strong>Analisando o vídeo</strong><p>Agrupando até 1.000 comentários por similaridade semântica.</p></div></div>}
       {visibleResult && <>
-        <section className="extension-section"><h2>Resumo</h2><p className="extension-summary">{visibleResult.video.summary}</p><small>Base: descrição do criador e amostra de comentários.</small></section>
-        <section className="extension-section"><div className="extension-section-heading"><h2>Sentimento</h2><small>{visibleResult.video.commentCountAnalyzed} comentários</small></div>
+        <section className="extension-section"><h2>Resumo</h2><p className="extension-summary">{visibleResult.video.summary}</p><small>Base: descrição do criador e clusters de comentários.</small></section>
+        <section className="extension-section"><div className="extension-section-heading"><h2>Sentimento</h2><small>{visibleResult.video.commentCountAnalyzed} comentários{visibleResult.video.outlierCount > 0 ? ` · ${visibleResult.video.outlierCount} dispersos` : ""}</small></div>
           <div className="extension-sentiment-bar" aria-hidden="true">{(["positive", "neutral", "negative"] as const).map((kind) => <span key={kind} className={kind} style={{ width: `${visibleResult.video.sentiment[kind]}%` }} />)}</div>
           <dl className="extension-sentiments">{([["positive", "Positivo"], ["neutral", "Neutro"], ["negative", "Negativo"]] as const).map(([kind, label]) => <div key={kind}><dt>{label}</dt><dd>{visibleResult.video.sentiment[kind]}%</dd></div>)}</dl>
         </section>
-        <section className="extension-section"><h2>Principais temas</h2><ul className="extension-topics">{[...visibleResult.video.tags].sort((a, b) => b.commentCount - a.commentCount).slice(0, 4).map((tag) => <li key={tag.id}><span>{tag.label}</span><span>{tag.commentCount}</span></li>)}</ul></section>
+        <section className="extension-section"><h2>Principais clusters</h2><ul className="extension-topics">{[...visibleResult.video.clusters].sort((a, b) => b.commentCount - a.commentCount).slice(0, 4).map((cluster) => <li key={cluster.id}><span>{cluster.label}</span><span>{cluster.commentCount}</span></li>)}</ul></section>
         <section className="extension-section"><h2>O que se destaca</h2><ul className="extension-takeaways">{visibleResult.takeaways.slice(0, 3).map((text) => <li key={text}>{text}</li>)}</ul></section>
         <p className="extension-date">Análise de {new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(visibleResult.generatedAt))}</p>
         <button className="analyze-button" type="button" disabled={!saved || loading} onClick={() => void openAnalytics()}>Abrir análise completa <span aria-hidden="true">↗</span></button>
         {!saved && !loading && <button className="extension-secondary" type="button" onClick={() => void saveAgain()}>Tentar salvar novamente</button>}
       </>}
       <button className={visibleResult ? "extension-secondary" : "analyze-button"} type="button" disabled={loading} onClick={() => void analyze()}>{loading ? "Analisando…" : visibleResult ? "Atualizar análise" : "Analisar este vídeo"}</button>
-      {!visibleResult && !loading && <p className="extension-note">Até 100 comentários relevantes. A análise começa quando você solicita.</p>}
+      {!visibleResult && !loading && <p className="extension-note">Até 1.000 comentários relevantes. A análise começa quando você solicita.</p>}
     </>}
   </main>;
 }

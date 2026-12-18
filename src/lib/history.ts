@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { analysisResultSchema, type AnalysisResult } from "./analysis";
 
-export const HISTORY_KEY = "yt-signals:search-history:v2";
+// Bump version for v3 clustering contract (clusters, outliers, semantic coordinates).
+export const HISTORY_KEY = "yt-signals:search-history:v3";
 const MAX_HISTORY_ITEMS = 6;
 
 const searchHistoryItemSchema = z.object({
@@ -74,10 +75,13 @@ export async function rememberSearch(
   const persisted = target ? await readSearchHistory(target) : [];
   const next = mergeSearchHistory(persisted, url, result);
   if (!target) return next;
-  try {
-    target.setItem(HISTORY_KEY, JSON.stringify(next));
-  } catch {
-    // Keep the current session usable when localStorage is unavailable or full.
+  for (let limit = next.length; limit >= 1; limit -= 1) {
+    try {
+      target.setItem(HISTORY_KEY, JSON.stringify(next.slice(0, limit)));
+      return next.slice(0, limit);
+    } catch {
+      // Retry with fewer entries if localStorage quota is tight on 1,000-comment payloads.
+    }
   }
   return next;
 }

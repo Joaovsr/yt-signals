@@ -10,7 +10,7 @@ describe("comment analysis endpoint", () => {
     const analysisService = { analyze: vi.fn().mockResolvedValue(result) };
 
     const response = await request(createApp({ analysisService, logger: null }), {
-      body: { maxComments: 80 },
+      body: { maxComments: 1000 },
     });
 
     expect(response.status).toBe(200);
@@ -18,7 +18,7 @@ describe("comment analysis endpoint", () => {
     expect(response.headers["x-request-id"]).toMatch(/^[a-f0-9]{16}$/);
     expect(analysisService.analyze).toHaveBeenCalledWith(
       "dQw4w9WgXcQ",
-      80,
+      1000,
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });
@@ -75,7 +75,7 @@ describe("comment analysis endpoint", () => {
   });
 });
 
-async function request(app, { body = { maxComments: 100 } } = {}) {
+async function request(app, { body = { maxComments: 1000 } } = {}) {
   const input = Readable.from([JSON.stringify(body)]);
   input.method = "POST";
   input.url = "/api/v1/videos/dQw4w9WgXcQ/comment-analysis";

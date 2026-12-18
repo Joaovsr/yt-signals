@@ -1,6 +1,6 @@
 .extension-panel { padding: 0 20px 24px; max-width: 560px; margin: auto; color: var(--text); font-size: 14px; line-height: 1.55; }
 .extension-header { min-height: 68px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); gap: 12px; }
-.extension-caption { color: #929ca7; font-size: 10px; letter-spacing: .12em; }
+.extension-caption { max-width: 95px; color: #a3adb7; font-size: 11px; line-height: 1.4; text-align: right; }
 .extension-video, .extension-empty { padding: 26px 0 8px; }
 .extension-panel h1 { font-size: 24px; line-height: 1.22; overflow-wrap: anywhere; margin-bottom: 10px; }
 .extension-panel h2 { font-size: 14px; font-weight: 650; margin-bottom: 12px; letter-spacing: 0; }

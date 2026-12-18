@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { InsightGraph } from "./components/InsightGraph";
 import { Logo } from "./components/Logo";
+import brandLogo from "./assets/insights-yt-logo.png";
 import { analyzeVideo } from "./lib/api";
 import type { AnalysisResult } from "./lib/analysis";
 import type { GraphNode } from "./lib/graph";
@@ -11,6 +12,8 @@ import {
   type SearchHistoryItem,
 } from "./lib/history";
 import "./styles.css";
+
+const INITIAL_EVIDENCE_LIMIT = 15;
 
 function formatDate(value: string) {
   const date = new Date(value);
@@ -24,9 +27,14 @@ export default function App() {
   const [url, setUrl] = useState("");
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [selected, setSelected] = useState<GraphNode | null>(null);
+  const [showAllEvidence, setShowAllEvidence] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    setShowAllEvidence(false);
+  }, [selected?.id]);
 
   useEffect(() => {
     let disposed = false;
@@ -115,12 +123,15 @@ export default function App() {
     }
   };
 
+  const visibleEvidence = selected?.evidence
+    ? (showAllEvidence ? selected.evidence : selected.evidence.slice(0, INITIAL_EVIDENCE_LIMIT))
+    : [];
+
   return (
     <main className="app-shell">
       <header className="topbar">
-        <a className="brand" href="#top" aria-label="YT Signals — início">
-          <Logo />
-          <span>YT SIGNALS</span>
+        <a className="brand" href="#top" aria-label="insights-yt — início">
+          <img className="brand-logo" src={brandLogo} width="180" height="60" alt="insights-yt" />
         </a>
       </header>
 
@@ -130,7 +141,7 @@ export default function App() {
             <div>
               <h1>{result ? result.video.title : "Mapa de comentários"}</h1>
               <p className="canvas-subtitle">
-                {result ? result.overview : "Envie um vídeo para visualizar os temas da conversa."}
+                {result ? result.overview : "Envie um vídeo para visualizar os clusters semânticos da conversa."}
               </p>
             </div>
           </div>
@@ -152,7 +163,7 @@ export default function App() {
               <div className="loading-layer" role="status">
                 <div className="radar-loader"><span /><span /><i /></div>
                 <strong>Analisando comentários</strong>
-                <span>A API está organizando os principais temas da audiência.</span>
+                <span>Agrupando até 1.000 comentários por similaridade semântica.</span>
               </div>
             )}
           </div>
@@ -187,7 +198,12 @@ export default function App() {
             </button>
           </form>
 
-          {result && <section className="takeaways"><p className="kicker">RESUMO · DESCRIÇÃO E COMENTÁRIOS</p><p>{result.video.summary}</p></section>}
+          {result && (
+            <section className="takeaways">
+              <p className="kicker">RESUMO · DESCRIÇÃO E COMENTÁRIOS</p>
+              <p>{result.video.summary}</p>
+            </section>
+          )}
 
           {selected ? (
             <section className="node-inspector" aria-live="polite">
@@ -197,13 +213,36 @@ export default function App() {
               </div>
               <h3>{selected.label}</h3>
               <p>{selected.description}</p>
+              {selected.sentimentBreakdown && (
+                <div className="inspector-sentiment">
+                  <div className="inspector-sentiment-bar" aria-hidden="true">
+                    <span className="positive" style={{ width: `${selected.sentimentBreakdown.positive}%` }} />
+                    <span className="neutral" style={{ width: `${selected.sentimentBreakdown.neutral}%` }} />
+                    <span className="negative" style={{ width: `${selected.sentimentBreakdown.negative}%` }} />
+                  </div>
+                  <div className="inspector-sentiment-labels">
+                    <span>Positivo {Math.round(selected.sentimentBreakdown.positive)}%</span>
+                    <span>Neutro {Math.round(selected.sentimentBreakdown.neutral)}%</span>
+                    <span>Negativo {Math.round(selected.sentimentBreakdown.negative)}%</span>
+                  </div>
+                </div>
+              )}
               <div className="meta-chips">
                 {selected.meta.map((item, index) => <span key={`${index}:${item}`}>{item}</span>)}
               </div>
-              {selected.evidence && selected.evidence.length > 0 && (
+              {visibleEvidence.length > 0 && (
                 <div className="evidence-list">
                   <p className="kicker">EVIDÊNCIAS</p>
-                  {selected.evidence.map((item, index) => <blockquote key={`${index}:${item}`}>{item}</blockquote>)}
+                  {visibleEvidence.map((item, index) => <blockquote key={`${index}:${item}`}>{item}</blockquote>)}
+                  {selected.evidence && selected.evidence.length > INITIAL_EVIDENCE_LIMIT && !showAllEvidence && (
+                    <button
+                      type="button"
+                      className="evidence-more"
+                      onClick={() => setShowAllEvidence(true)}
+                    >
+                      Mostrar todos ({selected.evidence.length})
+                    </button>
+                  )}
                 </div>
               )}
             </section>

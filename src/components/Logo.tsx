@@ -1,3 +1,5 @@
+import icon from "../assets/insights-yt-icon.png";
+
 export function Logo() {
-  return <div className="brand-mark" aria-hidden="true"><span /><span /><span /><i /></div>;
+  return <img className="brand-mark" src={icon} width="32" height="32" alt="" />;
 }

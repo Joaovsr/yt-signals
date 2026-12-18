@@ -1,4 +1,5 @@
 import { currentVideoId } from "./context";
+import brandIcon from "../assets/insights-yt-icon.png?inline";
 
 // shortcut: depends on YouTube's card markup; update selectors if its renderers change.
 const CARD_SELECTOR = "yt-lockup-view-model, ytd-rich-grid-media, ytd-video-renderer, ytd-grid-video-renderer, ytd-rich-item-renderer";
@@ -34,10 +35,15 @@ export function installContentButton() {
       if (watch) host.id = "yt-signals-button";
       const shadow = host.attachShadow({ mode: "open" });
       const style = document.createElement("style");
-      style.textContent = ":host{display:block;margin:8px 0 2px;width:max-content;max-width:100%;position:relative;z-index:1}button{display:flex;align-items:center;gap:6px;min-height:32px;font:600 13px system-ui;padding:5px 12px;border:1px solid var(--yt-spec-10-percent-layer,#53636b);border-radius:16px;color:var(--yt-spec-text-primary,#f4f4f4);background:var(--yt-spec-badge-chip-background,#193039);cursor:pointer;white-space:nowrap}button:hover{background:var(--yt-spec-10-percent-layer,#254550)}button:focus-visible{outline:2px solid #46a9be;outline-offset:3px}button:disabled{opacity:.6;cursor:wait}";
+      style.textContent = ":host{display:block;margin:8px 0 2px;width:max-content;max-width:100%;position:relative;z-index:1}button{display:flex;align-items:center;gap:6px;min-height:32px;font:600 13px system-ui;padding:5px 12px;border:1px solid var(--yt-spec-10-percent-layer,#53636b);border-radius:16px;color:var(--yt-spec-text-primary,#f4f4f4);background:var(--yt-spec-badge-chip-background,#193039);cursor:pointer;white-space:nowrap}img{width:20px;height:20px;flex-shrink:0;border-radius:4px}button:hover{background:var(--yt-spec-10-percent-layer,#254550)}button:focus-visible{outline:2px solid #4fc6e8;outline-offset:3px}button:disabled{opacity:.6;cursor:wait}";
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = "Ver insights";
+      const icon = document.createElement("img");
+      icon.src = brandIcon;
+      icon.alt = "";
+      icon.width = 20;
+      icon.height = 20;
+      button.append(icon, "Ver insights");
       button.disabled = true;
       shadow.append(style, button);
       record = { host, button };

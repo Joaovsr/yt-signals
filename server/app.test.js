@@ -8,7 +8,7 @@ describe("HTTP app", () => {
     expect(response.status).toBe(200);
     expect(response.headers["content-type"]).toContain("application/json");
     expect(response.json).toEqual({
-      name: "yt-signals",
+      name: "insights-yt",
       status: "ok",
     });
   });

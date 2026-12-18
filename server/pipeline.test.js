@@ -4,44 +4,67 @@ import { describe, expect, it, vi } from "vitest";
 import { analysisResultSchema } from "../src/lib/analysis.ts";
 import { createAnalysisService } from "./analysis-service.js";
 import { createApp } from "./app.js";
+import { createOpenAIEmbedder } from "./embeddings.js";
 import { createOpenAIAnalyzer } from "./openai.js";
 import { createYouTubeClient } from "./youtube.js";
 
-describe("full analysis pipeline", () => {
-  it("turns fake YouTube and OpenAI responses into the public HTTP contract", async () => {
+describe("full analysis pipeline (v3 clustering)", () => {
+  it("turns fake YouTube, OpenAI Embeddings, and Responses into the v3 HTTP contract", async () => {
     const youtubeFetch = vi.fn(async (url) => {
       if (url.pathname.endsWith("/videos")) {
-        return jsonResponse({ items: [{ snippet: {
-          title: "Vídeo integrado",
-          description: "Contexto do vídeo integrado",
-          channelTitle: "Canal integrado",
-          thumbnails: { high: { url: "https://img.test/high.jpg" } },
-        } }] });
+        return jsonResponse({
+          items: [{
+            snippet: {
+              title: "Vídeo integrado",
+              description: "Contexto do vídeo integrado",
+              channelTitle: "Canal integrado",
+              thumbnails: { high: { url: "https://img.test/high.jpg" } },
+            },
+          }],
+        });
       }
       return jsonResponse({ items: [0, 1, 2, 3].map(commentItem) });
     });
-    const openaiCreate = vi.fn().mockResolvedValue({
-      output_text: JSON.stringify({
-        overview: "Visão integrada",
-        summary: "Resumo integrado",
-        sentiment: { positive: 60, neutral: 30, negative: 10 },
-        tags: [
-          tag("elogios", "positive", "comment-1"),
-          tag("debate", "neutral", "comment-2"),
-          tag("duvidas", "neutral", "comment-3"),
-          tag("criticas", "negative", "comment-4"),
-        ],
-        takeaways: ["Primeiro sinal", "Segundo sinal"],
-      }),
+
+    const embeddingsCreate = vi.fn(async ({ input }) => ({
+      data: input.map((_, index) => ({
+        index,
+        embedding: index < 2 ? [1, 0.05 * index, 0, 0] : [0, 0, 1, 0.05 * index],
+      })),
+    }));
+
+    const responsesCreate = vi.fn(async (request) => {
+      const clusterIds = request.text.format.schema.properties.clusters.items.properties.id.enum;
+      return {
+        output_text: JSON.stringify({
+          overview: "Visão integrada dos clusters",
+          summary: "Resumo integrado",
+          clusters: clusterIds.map((id, index) => ({
+            id,
+            label: index === 0 ? "Elogios" : "Debate",
+            description: "Descrição do cluster",
+            sentimentBreakdown: index === 0
+              ? { positive: 80, neutral: 15, negative: 5 }
+              : { positive: 20, neutral: 50, negative: 30 },
+            keywords: ["tema"],
+          })),
+          takeaways: ["Primeiro sinal", "Segundo sinal"],
+        }),
+      };
     });
+
     const service = createAnalysisService({
       source: createYouTubeClient({
         apiKey: "youtube-key",
         baseUrl: "https://youtube.test/v3",
         fetchImpl: youtubeFetch,
       }),
+      embedder: createOpenAIEmbedder({
+        client: { embeddings: { create: embeddingsCreate } },
+        dimensions: 4,
+      }),
       analyzer: createOpenAIAnalyzer({
-        client: { responses: { create: openaiCreate } },
+        client: { responses: { create: responsesCreate } },
       }),
       now: () => new Date("2026-08-10T15:00:00.000Z"),
     });
@@ -53,16 +76,19 @@ describe("full analysis pipeline", () => {
     expect(response.json.video).toMatchObject({
       title: "Vídeo integrado",
       channel: "Canal integrado",
+      commentCountFetched: 4,
       commentCountAnalyzed: 4,
     });
+    expect(response.json.video.clusters.length).toBeGreaterThanOrEqual(2);
     expect(youtubeFetch).toHaveBeenCalledTimes(2);
-    expect(openaiCreate).toHaveBeenCalledOnce();
-    expect(openaiCreate.mock.calls[0][0].input).toContain('Descrição em JSON:\n"Contexto do vídeo integrado"');
+    expect(embeddingsCreate).toHaveBeenCalledOnce();
+    expect(responsesCreate).toHaveBeenCalledOnce();
+    expect(responsesCreate.mock.calls[0][0].input).toContain('Descrição em JSON:\n"Contexto do vídeo integrado"');
   });
 });
 
 async function callApp(app) {
-  const request = Readable.from([JSON.stringify({ maxComments: 100 })]);
+  const request = Readable.from([JSON.stringify({ maxComments: 1000 })]);
   request.method = "POST";
   request.url = "/api/v1/videos/dQw4w9WgXcQ/comment-analysis";
   const response = new MockResponse();
@@ -82,24 +108,17 @@ class MockResponse extends EventEmitter {
 }
 
 function commentItem(index) {
-  return { snippet: { topLevelComment: {
-    id: `c${index + 1}`,
-    snippet: {
-      authorDisplayName: `Autor ${index + 1}`,
-      textDisplay: `Comentário ${index + 1}`,
-      likeCount: index,
-    },
-  } } };
-}
-
-function tag(id, sentiment, commentId) {
   return {
-    id,
-    label: id,
-    description: "Descrição",
-    sentiment,
-    keywords: ["tema"],
-    commentIds: [commentId],
+    snippet: {
+      topLevelComment: {
+        id: `c${index + 1}`,
+        snippet: {
+          authorDisplayName: `Autor ${index + 1}`,
+          textDisplay: `Comentário detalhado número ${index + 1}`,
+          likeCount: index,
+        },
+      },
+    },
   };
 }
 

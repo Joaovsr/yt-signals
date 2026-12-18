@@ -16,7 +16,11 @@ vi.mock("./components/InsightGraph", () => ({
     result: typeof analysisFixture;
     onSelect: (node: {
       id: string;
-      kind: "tag";
+      kind: "cluster";
+      x: number;
+      y: number;
+      fx: number;
+      fy: number;
       radius: number;
       color: string;
       label: string;
@@ -24,19 +28,25 @@ vi.mock("./components/InsightGraph", () => ({
       description: string;
       meta: string[];
       evidence: string[];
-    }) => void;
+      sentimentBreakdown?: { positive: number; neutral: number; negative: number };
+    } | null) => void;
   }) => (
     <div data-testid="insight-graph">
       {result.video.commentCountAnalyzed} comentários
       <button type="button" onClick={() => onSelect({
-        id: "tag:test",
-        kind: "tag",
-        radius: 10,
+        id: "cluster:test",
+        kind: "cluster",
+        x: 0,
+        y: 0,
+        fx: 0,
+        fy: 0,
+        radius: 14,
         color: "#fff",
         label: "Tema completo",
-        eyebrow: "Tag · Neutro",
+        eyebrow: "Cluster · Neutro",
         description: "Descrição",
-        meta: ["5 comentários"],
+        meta: ["5 comentários", "Coesão 84%"],
+        sentimentBreakdown: { positive: 30, neutral: 50, negative: 20 },
         evidence: ["Evidência 1", "Evidência 2", "Evidência 3", "Evidência 4", "Evidência 5"],
       })}>
         Selecionar tema

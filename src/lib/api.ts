@@ -38,7 +38,7 @@ export async function analyzeVideo(
     const response = await (options.fetchImpl ?? fetch)(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ maxComments: 100 }),
+      body: JSON.stringify({ maxComments: 1000 }),
       signal: controller.signal,
     });
 

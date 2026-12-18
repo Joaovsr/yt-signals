@@ -35,7 +35,7 @@ describe("search history", () => {
 
   it("ignores invalid persisted data and can clear history", async () => {
     const storage = new MemoryStorage();
-    storage.setItem("yt-signals:search-history:v2", "not-json");
+    storage.setItem("yt-signals:search-history:v3", "not-json");
     expect(await readSearchHistory(storage)).toEqual([]);
     await clearSearchHistory(storage);
     expect(storage.length).toBe(0);

@@ -22,6 +22,7 @@ describe("YouTube integration", () => {
     const host = document.getElementById("yt-signals-button")!;
     const button = host.shadowRoot!.querySelector("button")!;
     expect(button.textContent).toBe("Ver insights");
+    expect(button.querySelector("img")?.getAttribute("alt")).toBe("");
     await waitFor(() => expect(button.disabled).toBe(false));
     button.click();
     expect(chrome.runtime.sendMessage).toHaveBeenCalledOnce();

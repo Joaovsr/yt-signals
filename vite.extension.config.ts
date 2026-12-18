@@ -22,13 +22,14 @@ export default defineConfig(({ mode }) => {
       generateBundle() {
         this.emitFile({ type: "asset", fileName: "manifest.json", source: JSON.stringify({
           manifest_version: 3,
-          name: "YT Signals",
+          name: "insights-yt",
           version: "0.1.0",
           description: "Insights da descrição e dos comentários de vídeos do YouTube.",
+          icons: { 16: "icons/insights-yt-16.png", 32: "icons/insights-yt-32.png", 48: "icons/insights-yt-48.png", 128: "icons/insights-yt-128.png" },
           minimum_chrome_version: "116",
           permissions: ["sidePanel", "storage"],
           host_permissions: ["https://www.youtube.com/*", `${apiUrl.origin}/*`],
-          action: { default_title: "Ver insights do vídeo" },
+          action: { default_title: "insights-yt — ver insights do vídeo", default_icon: { 16: "icons/insights-yt-16.png", 32: "icons/insights-yt-32.png" } },
           side_panel: { default_path: "sidepanel.html" },
           background: { service_worker: "background.js", type: "module" },
           content_scripts: [{ matches: ["https://www.youtube.com/*"], js: ["content.js"], run_at: "document_idle" }],

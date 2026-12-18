@@ -1,9 +1,18 @@
+import { createCosineClusterer } from "./clustering.js";
+import { cleanComments, normalizeAndTruncate } from "./preprocessing.js";
+import { createSemanticProjector } from "./projection.js";
+import { selectRepresentativeSamples } from "./sampling.js";
+
 export class AnalysisUnavailableError extends Error {}
 
 export function createAnalysisService({
   source,
+  embedder,
+  clusterer = createCosineClusterer(),
+  projector = createSemanticProjector(),
   analyzer,
-  maxCommentCharacters = 200,
+  maxCommentCharacters = 320,
+  maxClusterSamples = 10,
   now = () => new Date(),
   debugPayloads = false,
 }) {
@@ -15,7 +24,7 @@ export function createAnalysisService({
         console.log("youtube_extracted", JSON.stringify({ videoId, metadata, comments: extracted }));
       }
 
-      const comments = cleanComments(extracted, maxCommentCharacters);
+      const comments = cleanComments(extracted, { maxCharacters: maxCommentCharacters });
       if (comments.length === 0) {
         throw new AnalysisUnavailableError("no comments available for analysis");
       }
@@ -23,9 +32,68 @@ export function createAnalysisService({
         throw new AnalysisUnavailableError("at least four comments are required for analysis");
       }
 
+      const embeddings = await embedder.embed(comments, { signal });
+      if (!Array.isArray(embeddings) || embeddings.length !== comments.length) {
+        throw new Error("embedder returned an unexpected number of vectors");
+      }
+
+      const clustered = clusterer.cluster(comments, embeddings);
+      const projected = projector.project(clustered.centeredEmbeddings, clustered.clusters);
+
+      const sampledByClusterId = new Map();
+      const clusterInputs = clustered.clusters.map((cluster) => {
+        const sampled = selectRepresentativeSamples(
+          cluster,
+          comments,
+          clustered.centeredEmbeddings,
+          { maxSamples: maxClusterSamples },
+        );
+        sampledByClusterId.set(cluster.id, sampled);
+        return {
+          id: cluster.id,
+          commentCount: cluster.commentCount,
+          sharePercent: round2((cluster.commentCount / comments.length) * 100),
+          totalLikes: cluster.totalLikes,
+          cohesion: cluster.cohesion,
+          samples: sampled.samples,
+        };
+      });
+
+      const outlierSamples = clustered.outlierIndices
+        .map((index) => comments[index])
+        .filter((comment) => !comment.isLowSignal)
+        .sort((left, right) => right.likes - left.likes)
+        .slice(0, 5)
+        .map((comment) => comment.text);
+
       const description = normalizeAndTruncate(metadata.description, 5000);
-      const draft = await analyzer.analyze(videoId, comments, { signal, description });
-      return buildResult(videoId, metadata, comments, draft, now());
+      const title = normalizeAndTruncate(metadata.title, 160);
+      const draft = await analyzer.analyze(
+        videoId,
+        {
+          title,
+          description,
+          totalComments: comments.length,
+          clusters: clusterInputs,
+          outlierCount: clustered.outlierIndices.length,
+          outlierSamples,
+        },
+        { signal },
+      );
+
+      return buildResult({
+        videoId,
+        metadata,
+        fetchedCount: extracted.length,
+        comments,
+        embeddings,
+        clustered,
+        projected,
+        sampledByClusterId,
+        draft,
+        embedder,
+        generatedAt: now(),
+      });
     },
   };
 }
@@ -46,7 +114,7 @@ export function normalizeSentiment(sentiment) {
   let remaining = 100;
   values.forEach((value, index) => {
     if (index === largest) return;
-    normalized[index] = round2(value / total * 100);
+    normalized[index] = round2((value / total) * 100);
     remaining -= normalized[index];
   });
   normalized[largest] = round2(remaining);
@@ -57,25 +125,29 @@ export function normalizeSentiment(sentiment) {
   };
 }
 
-function cleanComments(items, maxCharacters) {
-  const result = [];
-  const seen = new Set();
-  for (const source of items) {
-    const id = String(source.id ?? "").trim();
-    const text = normalizeAndTruncate(source.text, maxCharacters);
-    if (!id || !text || seen.has(id)) continue;
-    seen.add(id);
-    result.push({
-      id,
-      author: normalizeAndTruncate(source.author, 100) || "Usuário do YouTube",
-      text,
-      likes: Number.isSafeInteger(source.likes) && source.likes >= 0 ? source.likes : 0,
-    });
+export function dominantSentiment(breakdown) {
+  if (breakdown.positive >= breakdown.neutral && breakdown.positive >= breakdown.negative) {
+    return "positive";
   }
-  return result;
+  if (breakdown.negative >= breakdown.neutral && breakdown.negative >= breakdown.positive) {
+    return "negative";
+  }
+  return "neutral";
 }
 
-function buildResult(videoId, metadata, comments, draft, generatedAt) {
+function buildResult({
+  videoId,
+  metadata,
+  fetchedCount,
+  comments,
+  embeddings,
+  clustered,
+  projected,
+  sampledByClusterId,
+  draft,
+  embedder,
+  generatedAt,
+}) {
   const title = normalizeAndTruncate(metadata.title, 160);
   const channel = normalizeAndTruncate(metadata.channel, 100);
   if (!title || !channel) throw new Error("YouTube video metadata is incomplete");
@@ -83,49 +155,92 @@ function buildResult(videoId, metadata, comments, draft, generatedAt) {
   const overview = normalizeAndTruncate(draft.overview, 420);
   const summary = normalizeAndTruncate(draft.summary, 360);
   if (!overview || !summary) throw new Error("analysis overview and summary are required");
-  if (!Array.isArray(draft.tags) || draft.tags.length < 4 || draft.tags.length > 10) {
-    throw new Error(`analysis returned ${draft.tags?.length ?? 0} tags, expected between 4 and 10`);
+  if (!Array.isArray(draft.clusters) || draft.clusters.length !== clustered.clusters.length) {
+    throw new Error(
+      `analysis returned ${draft.clusters?.length ?? 0} clusters, expected ${clustered.clusters.length}`,
+    );
   }
   if (!Array.isArray(draft.takeaways) || draft.takeaways.length < 2 || draft.takeaways.length > 6) {
     throw new Error("analysis must return between 2 and 6 takeaways");
   }
 
-  const byId = new Map(comments.map((comment) => [comment.id, comment]));
-  const assigned = new Set();
-  const tagIds = new Set();
-  const tags = draft.tags.map((tag, index) => {
-    const id = String(tag.id ?? "").trim();
-    if (!id) throw new Error(`tag ${index} has an empty ID`);
-    if (tagIds.has(id)) throw new Error(`tag ID ${id} is repeated`);
-    tagIds.add(id);
-    if (!["positive", "neutral", "negative"].includes(tag.sentiment)) {
-      throw new Error(`tag ${id} has invalid sentiment`);
+  const synthesisById = new Map();
+  for (const item of draft.clusters) {
+    const id = String(item.id ?? "").trim();
+    if (!id || synthesisById.has(id)) {
+      throw new Error(`cluster synthesis has invalid or duplicate ID ${id}`);
     }
-    const label = normalizeAndTruncate(tag.label, 36);
-    const description = normalizeAndTruncate(tag.description, 180);
-    if (!label || !description) throw new Error(`tag ${id} has incomplete text`);
-    if (!Array.isArray(tag.commentIds) || tag.commentIds.length === 0) {
-      throw new Error(`tag ${id} has no comments`);
-    }
-    if (!Array.isArray(tag.keywords) || tag.keywords.length > 6) {
-      throw new Error(`tag ${id} has too many keywords`);
+    synthesisById.set(id, item);
+  }
+
+  let weightedPositive = 0;
+  let weightedNeutral = 0;
+  let weightedNegative = 0;
+  let totalClusteredComments = 0;
+
+  const clusters = clustered.clusters.map((cluster) => {
+    const synthesis = synthesisById.get(cluster.id);
+    if (!synthesis) throw new Error(`missing synthesis for cluster ${cluster.id}`);
+
+    const label = normalizeAndTruncate(synthesis.label, 36);
+    const description = normalizeAndTruncate(synthesis.description, 180);
+    if (!label || !description) throw new Error(`cluster ${cluster.id} has incomplete text`);
+    if (!Array.isArray(synthesis.keywords) || synthesis.keywords.length > 6) {
+      throw new Error(`cluster ${cluster.id} has too many keywords`);
     }
 
-    const tagComments = tag.commentIds.map((commentId) => {
-      const comment = byId.get(commentId);
-      if (!comment) throw new Error(`tag ${id} references unknown comment ${commentId}`);
-      if (assigned.has(commentId)) throw new Error(`comment ${commentId} was assigned more than once`);
-      assigned.add(commentId);
-      return comment;
+    const sentimentBreakdown = normalizeSentiment(synthesis.sentimentBreakdown);
+    const sentiment = dominantSentiment(sentimentBreakdown);
+    const sampled = sampledByClusterId.get(cluster.id);
+    const centroid = projected.centroids.get(cluster.id) ?? { x: 0, y: 0 };
+
+    const clusterComments = sampled.orderedMembers.map((member) => {
+      const comment = comments[member.commentIndex];
+      const point = projected.points[member.commentIndex] ?? { x: 0, y: 0 };
+      return {
+        id: comment.id,
+        author: comment.author,
+        text: comment.text,
+        likes: comment.likes,
+        x: point.x,
+        y: point.y,
+        similarity: member.similarity,
+        isRepresentative: sampled.representativeIndices.has(member.commentIndex),
+      };
     });
+
+    weightedPositive += sentimentBreakdown.positive * clusterComments.length;
+    weightedNeutral += sentimentBreakdown.neutral * clusterComments.length;
+    weightedNegative += sentimentBreakdown.negative * clusterComments.length;
+    totalClusteredComments += clusterComments.length;
+
     return {
-      id,
+      id: cluster.id,
       label,
       description,
-      commentCount: tagComments.length,
-      sentiment: tag.sentiment,
-      keywords: tag.keywords.map((keyword) => normalizeAndTruncate(keyword, 30)).filter(Boolean),
-      comments: tagComments,
+      commentCount: clusterComments.length,
+      totalLikes: cluster.totalLikes,
+      cohesion: cluster.cohesion,
+      centroid,
+      sentiment,
+      sentimentBreakdown,
+      keywords: synthesis.keywords
+        .map((keyword) => normalizeAndTruncate(keyword, 30))
+        .filter(Boolean),
+      comments: clusterComments,
+    };
+  });
+
+  const outliers = clustered.outlierIndices.map((commentIndex) => {
+    const comment = comments[commentIndex];
+    const point = projected.points[commentIndex] ?? { x: 0, y: 0 };
+    return {
+      id: comment.id,
+      author: comment.author,
+      text: comment.text,
+      likes: comment.likes,
+      x: point.x,
+      y: point.y,
     };
   });
 
@@ -134,6 +249,14 @@ function buildResult(videoId, metadata, comments, draft, generatedAt) {
     if (!takeaway) throw new Error(`takeaway ${index} is empty`);
     return takeaway;
   });
+
+  const videoSentiment = normalizeSentiment({
+    positive: weightedPositive / Math.max(1, totalClusteredComments),
+    neutral: weightedNeutral / Math.max(1, totalClusteredComments),
+    negative: weightedNegative / Math.max(1, totalClusteredComments),
+  });
+
+  const dimensions = embeddings[0]?.length ?? embedder?.dimensions ?? 256;
 
   return {
     generatedAt: generatedAt.toISOString(),
@@ -144,21 +267,29 @@ function buildResult(videoId, metadata, comments, draft, generatedAt) {
       title,
       channel,
       thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-      commentCountAnalyzed: assigned.size,
+      commentCountFetched: Math.max(fetchedCount, comments.length),
+      commentCountAnalyzed: totalClusteredComments + outliers.length,
+      outlierCount: outliers.length,
       summary,
-      sentiment: normalizeSentiment(draft.sentiment),
-      tags,
+      sentiment: videoSentiment,
+      clusteringMeta: {
+        algorithm: clustered.algorithm ?? "cosine-ward-v2",
+        embeddingModel: embedder?.model ?? "text-embedding-3-small",
+        dimensions,
+        clusterCount: clusters.length,
+        outlierRatio: round3(outliers.length / Math.max(1, comments.length)),
+      },
+      clusters,
+      outliers,
     },
     takeaways,
   };
 }
 
-function normalizeAndTruncate(value, limit) {
-  if (limit <= 0) return "";
-  const normalized = String(value ?? "").trim().split(/\s+/u).filter(Boolean).join(" ");
-  return Array.from(normalized).slice(0, limit).join("");
-}
-
 function round2(value) {
   return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function round3(value) {
+  return Math.round((value + Number.EPSILON) * 1000) / 1000;
 }

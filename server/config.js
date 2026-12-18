@@ -9,6 +9,13 @@ export function loadConfig(env = process.env) {
     youtubeApiKey,
     openaiApiKey,
     openaiModel: env.OPENAI_MODEL || "gpt-5.6-luna",
+    openaiEmbeddingModel: env.OPENAI_EMBEDDING_MODEL || "text-embedding-3-small",
+    openaiEmbeddingDimensions: parsePositiveInt(
+      env.OPENAI_EMBEDDING_DIMENSIONS || "256",
+      "OPENAI_EMBEDDING_DIMENSIONS",
+      16,
+      3072,
+    ),
     reasoningEffort: env.OPENAI_REASONING_EFFORT || "low",
     openaiTimeoutMs: parseDuration(env.OPENAI_TIMEOUT || "2m30s"),
     debugPayloads: parseBoolean(env.DEBUG_PAYLOAD_LOGS || "false", "DEBUG_PAYLOAD_LOGS"),
@@ -53,6 +60,14 @@ function parseBoolean(value, name) {
   if (value === "true") return true;
   if (value === "false") return false;
   throw new Error(`${name} must be true or false`);
+}
+
+function parsePositiveInt(value, name, min, max) {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    throw new Error(`${name} must be an integer between ${min} and ${max}`);
+  }
+  return parsed;
 }
 
 function parsePort(value) {
